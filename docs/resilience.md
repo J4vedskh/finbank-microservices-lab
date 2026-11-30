@@ -51,6 +51,12 @@ sequenceDiagram
 | Payment outbox to Kafka | A scheduled relay waits for acknowledgement, uses capped exponential delays, stops after five failed sends by default, atomically stages a local dead-letter handoff, supports restricted inspection and audited recovery, and has opt-in bounded retention. | Add independently available delivery and MySQL qualification. |
 | Transaction Service consumer | Malformed or persistence failures reach the Kafka container; duplicate payment events are safe. | Configure bounded backoff and dead-letter routing. |
 
+The Maven integration test uses H2 and embedded Kafka to verify that a
+committed payment outbox event reaches the `payments` topic with the expected
+key and payload, and that the relay commits both published states after a broker
+acknowledgement. MySQL, independent dead-letter delivery, and ledger consumption
+require separate verification.
+
 ## Transaction Event Idempotency
 
 The transaction service stores the originating payment id with every new ledger
