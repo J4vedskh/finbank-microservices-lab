@@ -54,8 +54,8 @@ sequenceDiagram
 The Maven integration test uses H2 and embedded Kafka to verify that a
 committed payment outbox event reaches the `payments` topic with the expected
 key and payload, and that the relay commits both published states after a broker
-acknowledgement. MySQL, independent dead-letter delivery, and ledger consumption
-require separate verification.
+acknowledgement. MySQL and independent dead-letter delivery require separate
+verification.
 
 ## Transaction Event Idempotency
 
@@ -67,6 +67,11 @@ the losing writer re-reads and accepts only the matching entry. Kafka retry and
 dead-letter policy remain separate planned work. Payment creation and event
 consumption share a two-decimal amount contract so an accepted payment cannot
 later fail ledger validation because of database rounding.
+
+A separate Maven integration test sends a payment record through an embedded
+Kafka broker to the transaction service. It verifies the committed H2 ledger
+row and confirms that replaying the record preserves that row and increments
+the duplicate counter.
 
 ## Payment Request Idempotency
 
