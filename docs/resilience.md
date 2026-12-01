@@ -130,6 +130,10 @@ payload, payment details, account data, or exception message. A database unique
 constraint on event and exhaustion sequence prevents duplicate staging of one
 terminal cycle.
 
+The Docker-free integration test configures a low record-batch size limit in
+embedded Kafka. At the configured attempt limit, the broker rejection commits
+the exhausted payment and outbox together with one local H2 handoff.
+
 If handoff persistence fails, the terminal outbox and payment state roll back
 with it. The attempted Kafka send cannot be undone, so a later retry may still
 duplicate a delivery; the transaction service's payment-id uniqueness remains
