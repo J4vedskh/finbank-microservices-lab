@@ -133,6 +133,8 @@ terminal cycle.
 The Docker-free integration test configures a low record-batch size limit in
 embedded Kafka. At the configured attempt limit, the broker rejection commits
 the exhausted payment and outbox together with one local H2 handoff.
+The payment service's Kafka producer listener logs the exception type only.
+It omits the record key, payload, and broker exception message.
 
 If handoff persistence fails, the terminal outbox and payment state roll back
 with it. The attempted Kafka send cannot be undone, so a later retry may still
