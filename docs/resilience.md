@@ -73,6 +73,10 @@ Kafka broker to the transaction service. It verifies the committed H2 ledger
 row and confirms that replaying the record preserves that row and increments
 the duplicate counter.
 
+Malformed events and conflicting replays raise errors with fixed reasons. They
+omit raw parser input and payment IDs from the exception chain sent to Kafka's
+listener error handler.
+
 ## Payment Request Idempotency
 
 `POST /payments` requires an opaque, case-sensitive `Idempotency-Key`. The

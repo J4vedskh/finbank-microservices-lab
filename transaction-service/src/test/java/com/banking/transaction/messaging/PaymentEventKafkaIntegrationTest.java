@@ -6,11 +6,14 @@ import com.banking.transaction.repository.TransactionRepository;
 import com.banking.transaction.service.TransactionService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -64,6 +67,20 @@ class PaymentEventKafkaIntegrationTest {
             assertThat(row.getPaymentId()).isEqualTo(42L);
             assertThat(row.getCreatedAt()).isEqualTo(original.getCreatedAt());
         });
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void malformedPaymentLogsAFormatReasonWithoutTheInvalidField(CapturedOutput output) throws Exception {
+        String invalidField = "private-field-sentinel";
+        producer.send("payments", "77", "77|" + invalidField + "|2|750.00")
+                .get(15, TimeUnit.SECONDS);
+
+        await().atMost(Duration.ofSeconds(25)).untilAsserted(() ->
+                assertThat(output.getAll()).contains(
+                        "exhausted for payments", "Invalid payment event: expected paymentId|fromAccount|toAccount|amount"));
+        assertThat(output.getAll()).doesNotContain(invalidField);
+        assertThat(transactions.findByPaymentId(77L)).isEmpty();
     }
 
     private void publishPayment() throws Exception {

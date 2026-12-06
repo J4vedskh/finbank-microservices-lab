@@ -111,7 +111,7 @@ public class TransactionService {
             businessMetrics.recordDuplicateEvent();
             return existing;
         }
-        throw new PaymentEventConflictException(paymentEvent.paymentId());
+        throw new PaymentEventConflictException();
     }
 
     private boolean sameBusinessEvent(Transaction existing, PaymentEvent paymentEvent) {
@@ -144,8 +144,9 @@ public class TransactionService {
                 );
             }
             return new PaymentEvent(paymentId, fromAccount, toAccount, amount);
-        } catch (NumberFormatException exception) {
-            throw new MalformedPaymentEventException(EXPECTED_FORMAT, exception);
+        } catch (NumberFormatException ignored) {
+            // Numeric parsers can include the original field in their exception messages.
+            throw new MalformedPaymentEventException(EXPECTED_FORMAT);
         }
     }
 
@@ -164,11 +165,8 @@ public class TransactionService {
         }
         try {
             return amount.setScale(2, RoundingMode.UNNECESSARY);
-        } catch (ArithmeticException exception) {
-            throw new MalformedPaymentEventException(
-                    "amount must have at most two decimal places",
-                    exception
-            );
+        } catch (ArithmeticException ignored) {
+            throw new MalformedPaymentEventException("amount must have at most two decimal places");
         }
     }
 
