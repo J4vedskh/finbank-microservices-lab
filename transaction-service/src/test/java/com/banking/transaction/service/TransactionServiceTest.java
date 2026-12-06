@@ -85,7 +85,7 @@ class TransactionServiceTest {
 
         assertThatThrownBy(() -> transactionService.recordPaymentEvent("42|1|3|750.00"))
                 .isInstanceOf(PaymentEventConflictException.class)
-                .hasMessage("Payment event 42 conflicts with its existing ledger entry");
+                .hasMessage("Payment event conflicts with its existing ledger entry");
 
         verifyNoInteractions(businessMetrics);
         verify(transactionRepository, never()).saveAndFlush(any(Transaction.class));
@@ -117,7 +117,7 @@ class TransactionServiceTest {
 
         assertThatThrownBy(() -> transactionService.recordPaymentEvent("42|1|2|750.00"))
                 .isInstanceOf(PaymentEventConflictException.class)
-                .hasMessage("Payment event 42 conflicts with its existing ledger entry");
+                .hasMessage("Payment event conflicts with its existing ledger entry");
         verifyNoInteractions(businessMetrics);
     }
 
@@ -155,7 +155,8 @@ class TransactionServiceTest {
     void recordPaymentEvent_malformedPayload_failsBeforePersistence(String payload) {
         assertThatThrownBy(() -> transactionService.recordPaymentEvent(payload))
                 .isInstanceOf(MalformedPaymentEventException.class)
-                .hasMessageStartingWith("Invalid payment event:");
+                .hasMessageStartingWith("Invalid payment event:")
+                .hasNoCause();
 
         verifyNoInteractions(businessMetrics);
         verifyNoInteractions(transactionRepository);
