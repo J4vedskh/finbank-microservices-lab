@@ -140,6 +140,11 @@ the exhausted payment and outbox together with one local H2 handoff.
 The payment service's Kafka producer listener logs the exception type only.
 It omits the record key, payload, and broker exception message.
 
+The same test repairs the embedded topic's batch size limit, invokes the
+audited recovery command, and verifies publication of the original event.
+Repeating the recovery command returns the same audit, and the local handoff
+remains available after publication.
+
 If handoff persistence fails, the terminal outbox and payment state roll back
 with it. The attempted Kafka send cannot be undone, so a later retry may still
 duplicate a delivery; the transaction service's payment-id uniqueness remains
