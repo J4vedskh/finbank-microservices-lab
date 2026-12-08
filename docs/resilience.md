@@ -77,6 +77,12 @@ Malformed events and conflicting replays raise errors with fixed reasons. They
 omit raw parser input and payment IDs from the exception chain sent to Kafka's
 listener error handler.
 
+The embedded Kafka test also verifies the default listener recovery behavior.
+After the malformed record exhausts handling, the next valid record on the
+same partition reaches H2 and the broker records the advanced consumer-group
+offset. The malformed record creates no ledger entry. A dedicated consumer
+dead-letter route remains planned.
+
 ## Payment Request Idempotency
 
 `POST /payments` requires an opaque, case-sensitive `Idempotency-Key`. The
