@@ -5,6 +5,9 @@ import com.banking.transaction.observability.TransactionBusinessMetrics;
 import com.banking.transaction.repository.TransactionRepository;
 import com.banking.transaction.service.TransactionService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.clients.admin.AdminClientConfig;
+import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,12 +20,14 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.test.EmbeddedKafkaBroker;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -44,6 +49,8 @@ class PaymentEventKafkaIntegrationTest {
     private TransactionRepository transactions;
     @Autowired
     private SimpleMeterRegistry meters;
+    @Autowired
+    private EmbeddedKafkaBroker broker;
 
     @Test
     void recordsPaymentFromKafkaAndKeepsTheOriginalRowOnReplay() throws Exception {
@@ -62,23 +69,38 @@ class PaymentEventKafkaIntegrationTest {
         publishPayment();
         await().atMost(Duration.ofSeconds(20)).untilAsserted(
                 () -> assertThat(duplicates.count()).isEqualTo(1.0));
-        assertThat(transactions.findAll()).singleElement().satisfies(row -> {
+        assertThat(transactions.findAll()).filteredOn(row -> Long.valueOf(42L).equals(row.getPaymentId()))
+                .singleElement().satisfies(row -> {
             assertThat(row.getId()).isEqualTo(original.getId());
-            assertThat(row.getPaymentId()).isEqualTo(42L);
             assertThat(row.getCreatedAt()).isEqualTo(original.getCreatedAt());
         });
     }
 
     @Test
     @ExtendWith(OutputCaptureExtension.class)
-    void malformedPaymentLogsAFormatReasonWithoutTheInvalidField(CapturedOutput output) throws Exception {
+    void malformedPaymentLogsSafelyAndDoesNotBlockTheNextRecord(CapturedOutput output) throws Exception {
         String invalidField = "private-field-sentinel";
-        producer.send("payments", "77", "77|" + invalidField + "|2|750.00")
+        producer.send("payments", 0, "77", "77|" + invalidField + "|2|750.00")
                 .get(15, TimeUnit.SECONDS);
+        var next = producer.send("payments", 0, "78", "78|1|2|15.00")
+                .get(15, TimeUnit.SECONDS).getRecordMetadata();
 
         await().atMost(Duration.ofSeconds(25)).untilAsserted(() ->
                 assertThat(output.getAll()).contains(
                         "exhausted for payments", "Invalid payment event: expected paymentId|fromAccount|toAccount|amount"));
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() ->
+                assertThat(transactions.findByPaymentId(78L)).hasValueSatisfying(row ->
+                        assertThat(row.getStatus()).isEqualTo("COMPLETED")));
+        TopicPartition partition = new TopicPartition(next.topic(), next.partition());
+        try (Admin admin = Admin.create(Map.of(
+                AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, broker.getBrokersAsString()))) {
+            await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
+                var committed = admin.listConsumerGroupOffsets("transaction-group")
+                        .partitionsToOffsetAndMetadata().get(3, TimeUnit.SECONDS);
+                assertThat(committed.get(partition)).isNotNull();
+                assertThat(committed.get(partition).offset()).isEqualTo(next.offset() + 1);
+            });
+        }
         assertThat(output.getAll()).doesNotContain(invalidField);
         assertThat(transactions.findByPaymentId(77L)).isEmpty();
     }
