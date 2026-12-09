@@ -7,6 +7,8 @@ import com.banking.transaction.service.TransactionService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.AdminClientConfig;
+import org.apache.kafka.clients.consumer.OffsetAndMetadata;
+import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -15,10 +17,12 @@ import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.test.EmbeddedKafkaBroker;
 import org.springframework.kafka.test.context.EmbeddedKafka;
@@ -28,10 +32,14 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 @DataJpaTest(showSql = false, properties = "spring.kafka.bootstrap-servers=${spring.embedded.kafka.brokers}")
 @ImportAutoConfiguration(KafkaAutoConfiguration.class)
@@ -51,6 +59,8 @@ class PaymentEventKafkaIntegrationTest {
     private SimpleMeterRegistry meters;
     @Autowired
     private EmbeddedKafkaBroker broker;
+    @SpyBean
+    private TransactionService transactionService;
 
     @Test
     void recordsPaymentFromKafkaAndKeepsTheOriginalRowOnReplay() throws Exception {
@@ -91,18 +101,65 @@ class PaymentEventKafkaIntegrationTest {
         await().atMost(Duration.ofSeconds(20)).untilAsserted(() ->
                 assertThat(transactions.findByPaymentId(78L)).hasValueSatisfying(row ->
                         assertThat(row.getStatus()).isEqualTo("COMPLETED")));
-        TopicPartition partition = new TopicPartition(next.topic(), next.partition());
-        try (Admin admin = Admin.create(Map.of(
-                AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, broker.getBrokersAsString()))) {
-            await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
-                var committed = admin.listConsumerGroupOffsets("transaction-group")
-                        .partitionsToOffsetAndMetadata().get(3, TimeUnit.SECONDS);
-                assertThat(committed.get(partition)).isNotNull();
-                assertThat(committed.get(partition).offset()).isEqualTo(next.offset() + 1);
-            });
+        try (Admin admin = brokerAdmin()) {
+            awaitCommittedOffset(admin, next);
         }
         assertThat(output.getAll()).doesNotContain(invalidField);
         assertThat(transactions.findByPaymentId(77L)).isEmpty();
+    }
+
+    @Test
+    void transientFailureIsRedeliveredBeforeTheOffsetAdvances() throws Exception {
+        String payload = "79|1|2|25.00";
+        var retryStarted = new CountDownLatch(1);
+        var resumeRetry = new CountDownLatch(1);
+        doThrow(new TransientDataAccessResourceException("Simulated first-attempt failure"))
+                .doAnswer(invocation -> {
+                    retryStarted.countDown();
+                    assertThat(resumeRetry.await(30, TimeUnit.SECONDS)).isTrue();
+                    return invocation.callRealMethod();
+                }).when(transactionService).recordPaymentEvent(payload);
+
+        try (Admin admin = brokerAdmin()) {
+            RecordMetadata record;
+            try {
+                record = producer.send("payments", 0, "79", payload)
+                        .get(15, TimeUnit.SECONDS).getRecordMetadata();
+                assertThat(retryStarted.await(25, TimeUnit.SECONDS)).isTrue();
+                assertThat(transactions.findByPaymentId(79L)).isEmpty();
+                var committed = committedOffset(admin, record);
+                if (committed != null) {
+                    assertThat(committed.offset()).isLessThanOrEqualTo(record.offset());
+                }
+            } finally {
+                resumeRetry.countDown();
+            }
+            awaitCommittedOffset(admin, record);
+        }
+
+        assertThat(transactions.findByPaymentId(79L)).hasValueSatisfying(row -> {
+            assertThat(row.getStatus()).isEqualTo("COMPLETED");
+            assertThat(row.getAmount()).isEqualByComparingTo("25.00");
+        });
+        verify(transactionService, times(2)).recordPaymentEvent(payload);
+    }
+
+    private Admin brokerAdmin() {
+        return Admin.create(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, broker.getBrokersAsString()));
+    }
+
+    private void awaitCommittedOffset(Admin admin, RecordMetadata record) {
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
+            var committed = committedOffset(admin, record);
+            assertThat(committed).isNotNull();
+            assertThat(committed.offset()).isEqualTo(record.offset() + 1);
+        });
+    }
+
+    private OffsetAndMetadata committedOffset(Admin admin, RecordMetadata record) throws Exception {
+        return admin.listConsumerGroupOffsets("transaction-group")
+                .partitionsToOffsetAndMetadata().get(3, TimeUnit.SECONDS)
+                .get(new TopicPartition(record.topic(), record.partition()));
     }
 
     private void publishPayment() throws Exception {
