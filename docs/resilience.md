@@ -83,6 +83,11 @@ same partition reaches H2 and the broker records the advanced consumer-group
 offset. The malformed record creates no ledger entry. A dedicated consumer
 dead-letter route remains planned.
 
+A second case injects a transient data access exception on the first listener
+attempt. Kafka redelivers the record. The test confirms that the group offset
+does not advance past it while the retry is paused, and advances after the
+successful H2 write. The exception is simulated at the service boundary.
+
 ## Payment Request Idempotency
 
 `POST /payments` requires an opaque, case-sensitive `Idempotency-Key`. The
