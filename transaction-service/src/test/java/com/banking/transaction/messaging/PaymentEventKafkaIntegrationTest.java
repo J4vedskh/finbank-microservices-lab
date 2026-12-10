@@ -1,5 +1,6 @@
 package com.banking.transaction.messaging;
 
+import com.banking.transaction.config.TransactionKafkaRetryConfiguration;
 import com.banking.transaction.entity.Transaction;
 import com.banking.transaction.observability.TransactionBusinessMetrics;
 import com.banking.transaction.repository.TransactionRepository;
@@ -41,9 +42,18 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-@DataJpaTest(showSql = false, properties = "spring.kafka.bootstrap-servers=${spring.embedded.kafka.brokers}")
+@DataJpaTest(showSql = false, properties = {
+        "spring.kafka.bootstrap-servers=${spring.embedded.kafka.brokers}",
+        "transaction.kafka.retry.enabled=true",
+        "transaction.kafka.retry.delay-ms=500"
+})
 @ImportAutoConfiguration(KafkaAutoConfiguration.class)
-@Import({PaymentEventListener.class, TransactionService.class, TransactionBusinessMetrics.class})
+@Import({
+        PaymentEventListener.class,
+        TransactionService.class,
+        TransactionBusinessMetrics.class,
+        TransactionKafkaRetryConfiguration.class
+})
 @EmbeddedKafka(
         kraft = true, partitions = 1, topics = "payments",
         bootstrapServersProperty = "spring.embedded.kafka.brokers"
@@ -97,7 +107,8 @@ class PaymentEventKafkaIntegrationTest {
 
         await().atMost(Duration.ofSeconds(25)).untilAsserted(() ->
                 assertThat(output.getAll()).contains(
-                        "exhausted for payments", "Invalid payment event: expected paymentId|fromAccount|toAccount|amount"));
+                        "FixedBackOff{interval=500, currentAttempts=10, maxAttempts=9} exhausted for payments",
+                        "Invalid payment event: expected paymentId|fromAccount|toAccount|amount"));
         await().atMost(Duration.ofSeconds(20)).untilAsserted(() ->
                 assertThat(transactions.findByPaymentId(78L)).hasValueSatisfying(row ->
                         assertThat(row.getStatus()).isEqualTo("COMPLETED")));

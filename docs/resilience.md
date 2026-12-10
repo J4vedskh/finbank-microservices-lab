@@ -49,7 +49,7 @@ sequenceDiagram
 | Client to Payment Service | Exact retries return the original result through the idempotency key. | Define key expiry and retention. |
 | Payment Service to database | The request fails visibly when its atomic payment/outbox transaction fails. | Add bounded transient database retry only after failure classification exists. |
 | Payment outbox to Kafka | A scheduled relay waits for acknowledgement, uses capped exponential delays, stops after five failed sends by default, atomically stages a local dead-letter handoff, supports restricted inspection and audited recovery, and has opt-in bounded retention. | Add independently available delivery and MySQL qualification. |
-| Transaction Service consumer | Malformed or persistence failures reach the Kafka container; duplicate payment events are safe. | Configure bounded backoff and dead-letter routing. |
+| Transaction Service consumer | Malformed or persistence failures reach the Kafka container; duplicate payment events are safe. Operators can opt into a fixed retry delay. | Add dedicated consumer dead-letter routing. |
 
 The Maven integration test uses H2 and embedded Kafka to verify that a
 committed payment outbox event reaches the `payments` topic with the expected
@@ -63,8 +63,8 @@ The transaction service stores the originating payment id with every new ledger
 entry. An exact Kafka redelivery returns the existing entry without writing a
 second row. Reusing the same payment id with different account or amount data
 fails as a conflict. A database unique constraint protects concurrent consumers;
-the losing writer re-reads and accepts only the matching entry. Kafka retry and
-dead-letter policy remain separate planned work. Payment creation and event
+the losing writer re-reads and accepts only the matching entry. Dedicated
+consumer dead-letter routing remains planned. Payment creation and event
 consumption share a two-decimal amount contract so an accepted payment cannot
 later fail ledger validation because of database rounding.
 
@@ -87,6 +87,17 @@ A second case injects a transient data access exception on the first listener
 attempt. Kafka redelivers the record. The test confirms that the group offset
 does not advance past it while the retry is paused, and advances after the
 successful H2 write. The exception is simulated at the service boundary.
+
+### Opt-in consumer retry delay
+
+Set `transaction.kafka.retry.enabled=true` on the transaction service to
+space out retryable listener failures. The delay defaults to 500 ms and
+`transaction.kafka.retry.delay-ms` accepts 1 to 5000 ms. With the option off,
+Spring Kafka uses its existing immediate retries. With it on, Spring Kafka
+still allows nine retries for a stable retryable failure and keeps its default
+classification and recovery behavior. Once retries are exhausted, the
+framework logs and skips the record. Keep the delay within
+`max.poll.interval.ms`, with room for processing.
 
 ## Payment Request Idempotency
 
