@@ -49,7 +49,7 @@ sequenceDiagram
 | Client to Payment Service | Exact retries return the original result through the idempotency key. | Define key expiry and retention. |
 | Payment Service to database | The request fails visibly when its atomic payment/outbox transaction fails. | Add bounded transient database retry only after failure classification exists. |
 | Payment outbox to Kafka | A scheduled relay waits for acknowledgement, uses capped exponential delays, stops after five failed sends by default, atomically stages a local dead-letter handoff, supports restricted inspection and audited recovery, and has opt-in bounded retention. | Add independently available delivery and MySQL qualification. |
-| Transaction Service consumer | Malformed or persistence failures reach the Kafka container; duplicate payment events are safe. Operators can opt into a fixed retry delay. | Add dedicated consumer dead-letter routing. |
+| Transaction Service consumer | Malformed or persistence failures reach the Kafka container; duplicate payment events are safe. Operators can opt into a fixed retry delay and a metadata-only dead-letter topic. | Qualify topic permissions and incident handling in the target environment. |
 
 The Maven integration test uses H2 and embedded Kafka to verify that a
 committed payment outbox event reaches the `payments` topic with the expected
@@ -63,10 +63,9 @@ The transaction service stores the originating payment id with every new ledger
 entry. An exact Kafka redelivery returns the existing entry without writing a
 second row. Reusing the same payment id with different account or amount data
 fails as a conflict. A database unique constraint protects concurrent consumers;
-the losing writer re-reads and accepts only the matching entry. Dedicated
-consumer dead-letter routing remains planned. Payment creation and event
-consumption share a two-decimal amount contract so an accepted payment cannot
-later fail ledger validation because of database rounding.
+the losing writer re-reads and accepts only the matching entry. Payment creation
+and event consumption share a two-decimal amount contract so an accepted payment
+cannot later fail ledger validation because of database rounding.
 
 A separate Maven integration test sends a payment record through an embedded
 Kafka broker to the transaction service. It verifies the committed H2 ledger
@@ -80,8 +79,7 @@ listener error handler.
 The embedded Kafka test also verifies the default listener recovery behavior.
 After the malformed record exhausts handling, the next valid record on the
 same partition reaches H2 and the broker records the advanced consumer-group
-offset. The malformed record creates no ledger entry. A dedicated consumer
-dead-letter route remains planned.
+offset. The malformed record creates no ledger entry.
 
 A second case injects a transient data access exception on the first listener
 attempt. Kafka redelivers the record. The test confirms that the group offset
@@ -95,9 +93,32 @@ space out retryable listener failures. The delay defaults to 500 ms and
 `transaction.kafka.retry.delay-ms` accepts 1 to 5000 ms. With the option off,
 Spring Kafka uses its existing immediate retries. With it on, Spring Kafka
 still allows nine retries for a stable retryable failure and keeps its default
-classification and recovery behavior. Once retries are exhausted, the
-framework logs and skips the record. Keep the delay within
+classification. Without a dead-letter topic, the framework still logs and
+skips the record after retries are exhausted. Keep the delay within
 `max.poll.interval.ms`, with room for processing.
+
+### Opt-in consumer dead-letter topic
+
+With retries enabled, set `transaction.kafka.retry.dead-letter-topic` to an
+existing topic distinct from `payments`. Grant the transaction service write
+access and configure restricted read access and retention for that topic.
+Keep broker auto-creation disabled if topic provisioning must be enforced.
+The application requires producer acknowledgements and container-managed
+consumer offsets when this route is configured.
+
+After the consumer exhausts its retries, it publishes JSON containing the
+source topic, partition, offset, and exception type. The metadata key uses the
+source coordinates. The original payment key, value, headers, and exception
+message are omitted. Operators can use the coordinates to investigate the
+source record while it remains within source-topic retention.
+
+If publication fails or its acknowledgement times out, the listener keeps
+the source record eligible for redelivery. A crash between broker
+acknowledgement and source offset commit can produce another metadata record
+with the same key. The embedded Kafka test verifies that a missing
+destination holds the offset and that creating it lets processing resume.
+This path uses the consumer's Kafka cluster. The independent payment outbox
+dead-letter destination and MySQL qualification are separate items.
 
 ## Payment Request Idempotency
 
