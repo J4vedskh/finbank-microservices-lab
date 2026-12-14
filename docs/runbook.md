@@ -287,7 +287,7 @@ The `$service_group` filter defaults to the repository's `microservices` scrape
 label; select the matching FinBank group first if your Prometheus labels differ.
 If the target label key itself is not `group`, adapt the dashboard JSON selectors
 before import; choosing another value cannot repair a missing or renamed key.
-The [Grafana dashboard guide](grafana-dashboard.md) lists all twelve panels and
+The [Grafana dashboard guide](grafana-dashboard.md) lists all thirteen panels and
 explains its direct **UP**, **DOWN**, and **No data** states.
 
 Until the held Kubernetes scrape path changes from `/metrics` to

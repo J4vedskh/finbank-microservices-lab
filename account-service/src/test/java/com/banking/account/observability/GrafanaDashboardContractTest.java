@@ -33,6 +33,7 @@ class GrafanaDashboardContractTest {
             "process_uptime_seconds",
             "finbank_payment_outbox_retries_total",
             "finbank_transaction_duplicate_events_total",
+            "finbank_transaction_dead_letter_publications_total",
             "finbank_payment_outbox_stuck");
     private static final List<String> EXPECTED_EXPRESSIONS = List.of(
             "min(up{group=~\"$service_group\", job=~\"$job\", instance=~\"$instance\"})",
@@ -46,7 +47,8 @@ class GrafanaDashboardContractTest {
             "jvm_threads_live_threads{group=~\"$service_group\", job=~\"$job\", instance=~\"$instance\"}",
             "sum(increase(finbank_payment_outbox_retries_total{group=~\"$service_group\", job=~\"$job\", instance=~\"$instance\"}[$__range]))",
             "sum(increase(finbank_transaction_duplicate_events_total{group=~\"$service_group\", job=~\"$job\", instance=~\"$instance\"}[$__range]))",
-            "sum(finbank_payment_outbox_stuck{group=~\"$service_group\", job=~\"$job\", instance=~\"$instance\"})");
+            "sum(finbank_payment_outbox_stuck{group=~\"$service_group\", job=~\"$job\", instance=~\"$instance\"})",
+            "sum by (outcome) (increase(finbank_transaction_dead_letter_publications_total{group=~\"$service_group\", job=~\"$job\", instance=~\"$instance\", outcome=~\"acknowledged|failed\"}[$__range]))");
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -67,7 +69,7 @@ class GrafanaDashboardContractTest {
         assertThat(inputs.get(0).path("pluginId").asText()).isEqualTo("prometheus");
 
         JsonNode panels = dashboard.path("panels");
-        assertThat(panels).hasSize(12);
+        assertThat(panels).hasSize(13);
         Set<Integer> panelIds = new HashSet<>();
         List<PanelRectangle> rectangles = new ArrayList<>();
         for (JsonNode panel : panels) {
@@ -164,7 +166,8 @@ class GrafanaDashboardContractTest {
                 Map.entry("Live JVM threads", "short"),
                 Map.entry("Outbox retries in range", "short"),
                 Map.entry("Duplicate payment events in range", "short"),
-                Map.entry("Stuck payment outbox events", "short"));
+                Map.entry("Stuck payment outbox events", "short"),
+                Map.entry("Consumer dead-letter attempts in range", "short"));
 
         List<String> titles = new ArrayList<>();
         for (JsonNode panel : dashboard.path("panels")) {
@@ -196,7 +199,8 @@ class GrafanaDashboardContractTest {
                 "Live JVM threads",
                 "Outbox retries in range",
                 "Duplicate payment events in range",
-                "Stuck payment outbox events");
+                "Stuck payment outbox events",
+                "Consumer dead-letter attempts in range");
 
         List<String> variableNames = StreamSupport.stream(
                         dashboard.path("templating").path("list").spliterator(), false)
