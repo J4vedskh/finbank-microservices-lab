@@ -120,6 +120,14 @@ destination holds the offset and that creating it lets processing resume.
 This path uses the consumer's Kafka cluster. The independent payment outbox
 dead-letter destination and MySQL qualification are separate items.
 
+The transaction service exposes
+`finbank_transaction_dead_letter_publications_total` through Actuator
+Prometheus. The only label is `outcome`, with values `acknowledged` after
+Kafka returns a record offset and `failed` when an attempt cannot confirm
+publication. Each attempt is counted, so retries can increment the metric
+multiple times for one record. The counters start at zero and contain no
+payment data or source coordinates.
+
 ## Payment Request Idempotency
 
 `POST /payments` requires an opaque, case-sensitive `Idempotency-Key`. The
