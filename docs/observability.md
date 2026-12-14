@@ -44,7 +44,7 @@ flowchart LR
 ## Target Dashboard Slices
 
 These are desired dashboard slices, not a list of the panels in the checked-in
-starter. The starter's verified twelve-panel coverage is described below and in
+starter. The starter's verified thirteen-panel coverage is described below and in
 the [Grafana dashboard guide](grafana-dashboard.md#filters-and-panels).
 
 | Dashboard | Panels |
@@ -66,14 +66,15 @@ Actuator metrics at the following local endpoints:
 | Transaction Service | `http://localhost:8083/actuator/prometheus` |
 
 These endpoints expose framework and runtime signals, such as HTTP, JVM, and
-process metrics. The payment and transaction services also publish three
-business metrics without custom tags:
+process metrics. The payment and transaction services also publish these
+business metrics:
 
 | Prometheus metric | Meaning |
 | --- | --- |
 | `finbank_payment_outbox_retries_total` | Automatic retries scheduled after failed publish attempts. Terminal exhaustion and operator recovery are excluded. |
 | `finbank_transaction_duplicate_events_total` | Exact payment-event replays accepted without a second ledger entry. Conflicting duplicates are excluded. |
 | `finbank_payment_outbox_stuck` | Non-exhausted `PENDING` outbox events created before the configured age cutoff. |
+| `finbank_transaction_dead_letter_publications_total` | Consumer dead-letter publication attempts with fixed `acknowledged` and `failed` outcomes. |
 
 The stuck-event threshold defaults to 300000 ms and can be changed with
 `PAYMENT_STUCK_AFTER_MS`. The gauge is an operational indicator, not proof of a
@@ -101,8 +102,8 @@ to `/actuator/prometheus` when platform work is released.
 ## Grafana Runtime Dashboard
 
 The repository includes an importable, deployment-independent runtime overview
-starter with twelve panels, `$service_group`, `$job`, and `$instance` filters,
-verified framework metrics, and the three zero-tag business metrics above. Its
+starter with thirteen panels, `$service_group`, `$job`, and `$instance` filters,
+verified framework metrics, and the business metrics above. Its
 `$service_group` filter defaults to the existing
 `microservices` scrape label so a shared datasource does not mix unrelated
 targets into FinBank results. The `group` label key is a portability prerequisite;

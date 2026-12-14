@@ -15,7 +15,9 @@ The dashboard reads metrics that the three Spring Boot services export through
 `jvm_memory_used_bytes`, and `jvm_threads_live_threads` metrics. It also uses
 the zero-tag `finbank_payment_outbox_retries_total`,
 `finbank_transaction_duplicate_events_total`, and
-`finbank_payment_outbox_stuck` business metrics.
+`finbank_payment_outbox_stuck` business metrics, plus
+`finbank_transaction_dead_letter_publications_total` with its fixed
+`acknowledged` and `failed` outcome labels.
 
 The held Kubernetes Prometheus configuration still scrapes `/metrics`, while
 the services export at `/actuator/prometheus`. Until that held platform change
@@ -43,7 +45,7 @@ label must select its FinBank group before interpreting the panels. If the
 Prometheus target label key is renamed or absent, adapt the dashboard JSON's
 `group` selectors first; choosing another value cannot repair a missing key.
 
-The dashboard contains twelve panels:
+The dashboard contains thirteen panels:
 
 | Panel | What it shows |
 | --- | --- |
@@ -59,6 +61,7 @@ The dashboard contains twelve panels:
 | Outbox retries in range | Automatic payment-outbox retries scheduled in the chosen time range; terminal exhaustion and manual recovery are excluded. |
 | Duplicate payment events in range | Exact replays accepted without another ledger entry in the chosen time range; conflicts remain errors. |
 | Stuck payment outbox events | Non-exhausted `PENDING` outbox events older than `PAYMENT_STUCK_AFTER_MS`, which defaults to 300000 ms. |
+| Consumer dead-letter attempts in range | Estimated acknowledged and failed publication attempts across selected targets. Retries may count more than once for a source record. |
 
 ## Reading the Dashboard Safely
 
@@ -68,6 +71,9 @@ unavailable data source, or filters that match no target. Start with **Scrape
 health** and **Selected targets** before interpreting the application panels.
 The stuck-outbox metric exports `NaN` if its repository read fails; its panel
 maps null or `NaN` to **No data** so a read failure is never presented as zero.
+The dead-letter panel counts publication attempts. Its counters start at zero,
+including when the optional route is disabled. Check the transaction service's
+route configuration and scrape health when interpreting an all-zero result.
 
 Panel colors are supporting cues, not the only message. The health panel uses
 explicit **UP** and **DOWN** text; every panel has a title, description, legend

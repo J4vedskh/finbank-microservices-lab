@@ -59,6 +59,12 @@ class PrometheusEndpointIntegrationTest {
                 prometheus,
                 "finbank_transaction_duplicate_events_total"
         );
+        assertThat(prometheus.lines()
+                        .filter(line -> line.startsWith("finbank_transaction_dead_letter_publications_total{"))
+                        .toList())
+                .hasSize(2)
+                .anyMatch(line -> line.contains("outcome=\"acknowledged\"") && line.endsWith(" 0.0"))
+                .anyMatch(line -> line.contains("outcome=\"failed\"") && line.endsWith(" 0.0"));
     }
 
     private void assertMetricSample(String exposition, String metric, String... requiredLabels) {
