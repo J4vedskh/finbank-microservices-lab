@@ -5,6 +5,7 @@ import com.banking.transaction.observability.TransactionBusinessMetrics;
 import com.banking.transaction.repository.TransactionRepository;
 import com.banking.transaction.service.TransactionService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
@@ -18,10 +19,11 @@ import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
 import org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Bean;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.test.EmbeddedKafkaBroker;
 import org.springframework.kafka.test.context.EmbeddedKafka;
@@ -45,7 +47,12 @@ import static org.awaitility.Awaitility.await;
         "transaction.kafka.retry.dead-letter-topic=payments.dead-letter"
 })
 @ImportAutoConfiguration({KafkaAutoConfiguration.class, JacksonAutoConfiguration.class})
-@Import({PaymentEventListener.class, TransactionService.class, TransactionKafkaRetryConfiguration.class})
+@Import({
+        PaymentEventListener.class,
+        TransactionService.class,
+        TransactionKafkaRetryConfiguration.class,
+        TransactionBusinessMetrics.class
+})
 @EmbeddedKafka(kraft = true, partitions = 1, topics = PaymentEventListener.PAYMENTS_TOPIC,
         brokerProperties = "auto.create.topics.enable=false",
         bootstrapServersProperty = "spring.embedded.kafka.brokers")
@@ -64,12 +71,16 @@ class PaymentEventDeadLetterIntegrationTest {
     private ObjectMapper objectMapper;
     @Autowired
     private TransactionRepository ledger;
-    @MockBean
-    private TransactionBusinessMetrics businessMetrics;
+    @Autowired
+    private SimpleMeterRegistry metrics;
 
     @Test
     void waitsForDeadLetterAcknowledgementThenAdvancesWithoutCopyingThePayment(CapturedOutput output)
             throws Exception {
+        var acknowledged = metrics.get(TransactionBusinessMetrics.DEAD_LETTER_PUBLICATIONS_METRIC)
+                .tag("outcome", "acknowledged").counter();
+        var failed = metrics.get(TransactionBusinessMetrics.DEAD_LETTER_PUBLICATIONS_METRIC)
+                .tag("outcome", "failed").counter();
         var source = producer.send(SOURCE, 0, "private-key", "77|private-account|2|750.00")
                 .get(15, TimeUnit.SECONDS).getRecordMetadata();
         var next = producer.send(SOURCE, 0, "78", "78|1|2|15.00")
@@ -77,8 +88,11 @@ class PaymentEventDeadLetterIntegrationTest {
         TopicPartition partition = new TopicPartition(SOURCE, source.partition());
         try (Admin admin = Admin.create(Map.of(
                 AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, broker.getBrokersAsString()))) {
-            await().atMost(Duration.ofSeconds(35)).untilAsserted(() ->
-                    assertThat(output.getAll()).contains("Kafka dead-letter metadata not acknowledged"));
+            await().atMost(Duration.ofSeconds(35)).untilAsserted(() -> {
+                assertThat(output.getAll()).contains("Kafka dead-letter metadata not acknowledged");
+                assertThat(failed.count()).isPositive();
+            });
+            assertThat(acknowledged.count()).isZero();
             var before = committed(admin, partition);
             if (before != null) {
                 assertThat(before.offset()).isLessThanOrEqualTo(source.offset());
@@ -105,6 +119,7 @@ class PaymentEventDeadLetterIntegrationTest {
                 var after = committed(admin, partition);
                 assertThat(after).isNotNull();
                 assertThat(after.offset()).isEqualTo(next.offset() + 1);
+                assertThat(acknowledged.count()).isEqualTo(1);
             });
         }
         assertThat(ledger.findByPaymentId(77L)).isEmpty();
@@ -113,5 +128,13 @@ class PaymentEventDeadLetterIntegrationTest {
     private OffsetAndMetadata committed(Admin admin, TopicPartition partition) throws Exception {
         return admin.listConsumerGroupOffsets(GROUP).partitionsToOffsetAndMetadata()
                 .get(3, TimeUnit.SECONDS).get(partition);
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class MetricsConfiguration {
+        @Bean
+        SimpleMeterRegistry meterRegistry() {
+            return new SimpleMeterRegistry();
+        }
     }
 }

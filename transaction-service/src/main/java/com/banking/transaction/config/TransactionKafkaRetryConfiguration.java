@@ -2,6 +2,7 @@ package com.banking.transaction.config;
 
 import com.banking.transaction.messaging.PaymentEventDeadLetterPublisher;
 import com.banking.transaction.messaging.PaymentEventListener;
+import com.banking.transaction.observability.TransactionBusinessMetrics;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.producer.ProducerConfig;
@@ -27,7 +28,8 @@ public class TransactionKafkaRetryConfiguration {
             @Value("${transaction.kafka.retry.dead-letter-topic:}") String deadLetterTopic,
             ObjectProvider<KafkaTemplate<Object, Object>> templates,
             ObjectProvider<ConsumerFactory<?, ?>> consumerFactories,
-            ObjectProvider<ObjectMapper> objectMappers
+            ObjectProvider<ObjectMapper> objectMappers,
+            ObjectProvider<TransactionBusinessMetrics> businessMetrics
     ) {
         if (delayMs < 1 || delayMs > MAX_DELAY_MS) {
             throw new IllegalArgumentException("transaction.kafka.retry.delay-ms must be between 1 and 5000");
@@ -51,6 +53,8 @@ public class TransactionKafkaRetryConfiguration {
             throw new IllegalArgumentException("Kafka dead-letter publication requires container-managed offset commits");
         }
         return new DefaultErrorHandler(
-                new PaymentEventDeadLetterPublisher(deadLetterTopic, template, objectMappers.getObject()), backOff);
+                new PaymentEventDeadLetterPublisher(
+                        deadLetterTopic, template, objectMappers.getObject(), businessMetrics.getObject()),
+                backOff);
     }
 }
