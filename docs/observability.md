@@ -130,10 +130,28 @@ dashboard starter.
 | Database pool pressure | Pool usage above 85 percent for 10 minutes | Medium |
 | Slow customer route | p95 latency above 750 ms for 15 minutes | Medium |
 
-## Trace Roadmap
+## Payment outbox tracing
 
-The sequence below is planned behavior; the services do not yet include tracing
-instrumentation or context propagation.
+Activate the payment service's `tracing` Spring profile to add W3C
+`traceparent` headers to Kafka events sent by the outbox. Tracing is off
+by default. The profile disables baggage propagation.
+
+Set `FINBANK_OTLP_TRACES_ENDPOINT` to an authorized OTLP HTTP trace endpoint.
+It defaults to `http://127.0.0.1:4318/v1/traces`. Set
+`FINBANK_TRACE_SAMPLING_PROBABILITY` between 0 and 1 to control sampling.
+It defaults to 0.1.
+
+The Maven integration test runs the scheduled relay against H2 and embedded
+Kafka. It matches the Kafka header to the producer span captured by an in-memory
+exporter and checks that the span attributes omit the payment ID, account IDs,
+and amount. The test also checks that the Kafka key, payload, and publication
+status are preserved.
+
+## Trace roadmap
+
+The next tracing steps are to link the incoming request across the asynchronous
+outbox and continue the trace in the transaction service. Live OTLP delivery
+still needs verification. The diagram shows the planned flow.
 
 ```mermaid
 sequenceDiagram
@@ -151,7 +169,5 @@ sequenceDiagram
     Ledger-->>Payments: Future status callback or query path
 ```
 
-The runtime export, bounded business metrics, and a deployment-independent
-dashboard starter are available locally. The next observability work is to align
-the held Kubernetes scrape configuration, verify it with a live dashboard
-screenshot, then add tracing.
+The runtime metrics and importable dashboard are available locally. A live
+dashboard screenshot requires verification of the held Kubernetes scrape path.
