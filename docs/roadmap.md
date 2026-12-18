@@ -55,6 +55,8 @@ gantt
 | 28 | Completed: expose framework Prometheus metrics through the local Actuator endpoint in all three services |
 | 29 | Completed: add a deployment-independent, importable Grafana runtime-dashboard starter using verified framework metrics |
 | 30 | Completed: add zero-tag payment retry, duplicate-event, and old pending-outbox metrics with Grafana panels |
+| 31 | Completed: add opt-in OpenTelemetry tracing for payment outbox Kafka sends and verify the W3C header with embedded Kafka |
+| 32 | Link payment requests across the async outbox, continue traces in the transaction service, and verify live OTLP delivery |
 
 ## Commit Standard
 
