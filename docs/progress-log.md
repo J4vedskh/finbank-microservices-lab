@@ -65,7 +65,7 @@ flowchart TD
 | Backend | Application API roadmap complete; next active project is PayloadProbe validation and error responses. |
 | Quality | Qualify recovery persistence and lock contention against MySQL. |
 | Platform | Tighten Docker Compose health checks and environment defaults. |
-| Observability | Continue payment outbox traces in the transaction service and verify live OTLP delivery. Capture a dashboard screenshot once the held scrape path is verified. |
+| Observability | Link payment requests across the asynchronous outbox and verify live OTLP delivery from both services. Capture a dashboard screenshot once the held scrape path is verified. |
 | Resilience | Add independently available dead-letter delivery after the held platform work is released. |
 
 ## Review Standard

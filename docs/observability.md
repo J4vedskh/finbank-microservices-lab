@@ -130,11 +130,13 @@ dashboard starter.
 | Database pool pressure | Pool usage above 85 percent for 10 minutes | Medium |
 | Slow customer route | p95 latency above 750 ms for 15 minutes | Medium |
 
-## Payment outbox tracing
+## Payment event tracing
 
 Activate the payment service's `tracing` Spring profile to add W3C
-`traceparent` headers to Kafka events sent by the outbox. Tracing is off
-by default. The profile disables baggage propagation.
+`traceparent` headers to Kafka events sent by the outbox. Activate the same
+profile in the transaction service to continue the trace with a Kafka consumer
+span. Both services keep tracing off by default and disable baggage propagation
+in the `tracing` profile.
 
 Set `FINBANK_OTLP_TRACES_ENDPOINT` to an authorized OTLP HTTP trace endpoint.
 It defaults to `http://127.0.0.1:4318/v1/traces`. Set
@@ -147,11 +149,16 @@ exporter and checks that the span attributes omit the payment ID, account IDs,
 and amount. The test also checks that the Kafka key, payload, and publication
 status are preserved.
 
+The transaction service test sends a synthetic `traceparent` through embedded
+Kafka. It verifies the consumer span's trace ID and remote parent with an
+in-memory exporter, checks that its attributes omit payment and account details,
+and confirms that the transaction was recorded in H2.
+
 ## Trace roadmap
 
-The next tracing steps are to link the incoming request across the asynchronous
-outbox and continue the trace in the transaction service. Live OTLP delivery
-still needs verification. The diagram shows the planned flow.
+Linking the incoming request across the asynchronous outbox and verifying
+delivery from both services to a live OTLP collector remain open. The diagram
+shows the planned flow.
 
 ```mermaid
 sequenceDiagram

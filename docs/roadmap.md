@@ -56,7 +56,8 @@ gantt
 | 29 | Completed: add a deployment-independent, importable Grafana runtime-dashboard starter using verified framework metrics |
 | 30 | Completed: add zero-tag payment retry, duplicate-event, and old pending-outbox metrics with Grafana panels |
 | 31 | Completed: add opt-in OpenTelemetry tracing for payment outbox Kafka sends and verify the W3C header with embedded Kafka |
-| 32 | Link payment requests across the async outbox, continue traces in the transaction service, and verify live OTLP delivery |
+| 32 | Completed: continue incoming W3C Kafka traces in the transaction service and verify the ledger write with embedded Kafka |
+| 33 | Link payment requests across the async outbox and verify live OTLP delivery from both services |
 
 ## Commit Standard
 
