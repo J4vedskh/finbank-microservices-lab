@@ -144,10 +144,10 @@ It defaults to `http://127.0.0.1:4318/v1/traces`. Set
 It defaults to 0.1.
 
 The Maven integration test runs the scheduled relay against H2 and embedded
-Kafka. It matches the Kafka header to the producer span captured by an in-memory
-exporter and checks that the span attributes omit the payment ID, account IDs,
-and amount. The test also checks that the Kafka key, payload, and publication
-status are preserved.
+Kafka. A loopback receiver decodes the payment service's OTLP HTTP request to
+`/v1/traces`. The test matches the exported producer span to the Kafka header,
+checks that the span attributes omit payment details, and verifies the Kafka key,
+payload, and publication status.
 
 The transaction service test sends a synthetic `traceparent` through embedded
 Kafka. It verifies the consumer span's trace ID and remote parent with an
