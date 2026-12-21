@@ -1,0 +1,17 @@
+spring:
+  kafka:
+    listener:
+      observation-enabled: true
+
+management:
+  tracing:
+    enabled: true
+    baggage:
+      enabled: false
+    propagation:
+      type: w3c
+    sampling:
+      probability: ${FINBANK_TRACE_SAMPLING_PROBABILITY:0.1}
+  otlp:
+    tracing:
+      endpoint: ${FINBANK_OTLP_TRACES_ENDPOINT:http://127.0.0.1:4318/v1/traces}
