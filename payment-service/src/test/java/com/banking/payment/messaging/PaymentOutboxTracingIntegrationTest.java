@@ -6,28 +6,35 @@ import static org.awaitility.Awaitility.await;
 import com.banking.payment.api.CreatePaymentRequest;
 import com.banking.payment.entity.Payment;
 import com.banking.payment.service.PaymentService;
-import io.opentelemetry.api.trace.SpanKind;
-import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import io.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
+import io.opentelemetry.proto.trace.v1.Span;
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.HexFormat;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.serialization.StringDeserializer;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.kafka.test.EmbeddedKafkaBroker;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.kafka.test.utils.KafkaTestUtils;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
 @SpringBootTest(properties = {
-        "spring.autoconfigure.exclude=org.springframework.boot.actuate.autoconfigure.tracing.otlp.OtlpAutoConfiguration",
         "spring.kafka.bootstrap-servers=${spring.embedded.kafka.brokers}",
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "payment.outbox.poll-delay-ms=200",
@@ -41,15 +48,34 @@ import org.springframework.test.context.ActiveProfiles;
         bootstrapServersProperty = "spring.embedded.kafka.brokers")
 @DirtiesContext
 class PaymentOutboxTracingIntegrationTest {
+    private static final String TRACE_PATH = "/v1/traces";
+    private static final String PROTOBUF_MEDIA_TYPE = "application/x-protobuf";
+    private static final Queue<TraceExport> EXPORTS = new ConcurrentLinkedQueue<>();
+    private static HttpServer receiver;
+
     @Autowired
     private PaymentService payments;
     @Autowired
     private EmbeddedKafkaBroker broker;
-    @Autowired
-    private InMemorySpanExporter exporter;
+
+    @DynamicPropertySource
+    static void useLoopbackTraceReceiver(DynamicPropertyRegistry registry) throws IOException {
+        receiver = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        receiver.createContext(TRACE_PATH, PaymentOutboxTracingIntegrationTest::receiveTrace);
+        receiver.start();
+        String endpoint = "http://127.0.0.1:" + receiver.getAddress().getPort() + TRACE_PATH;
+        registry.add("FINBANK_OTLP_TRACES_ENDPOINT", () -> endpoint);
+    }
+
+    @AfterAll
+    static void stopTraceReceiver() {
+        if (receiver != null) {
+            receiver.stop(0);
+        }
+    }
 
     @Test
-    void carriesTheScheduledOutboxProducerSpanInThePublishedRecord() {
+    void exportsTheScheduledOutboxProducerSpanAndPropagatesItInKafka() {
         try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(
                 KafkaTestUtils.consumerProps("outbox-tracing", "false", broker),
                 new StringDeserializer(), new StringDeserializer())) {
@@ -67,26 +93,45 @@ class PaymentOutboxTracingIntegrationTest {
             assertThat(record.headers().lastHeader("baggage")).isNull();
             String traceparent = new String(traceHeader.value(), StandardCharsets.UTF_8);
 
-            await().atMost(Duration.ofSeconds(15)).untilAsserted(() ->
-                    assertThat(exporter.getFinishedSpanItems()).anySatisfy(span -> {
-                        assertThat(span.getKind()).isEqualTo(SpanKind.PRODUCER);
-                        assertThat(traceparent).isEqualTo(
-                                "00-" + span.getTraceId() + "-" + span.getSpanId() + "-01");
-                        var attributes = span.getAttributes().asMap();
-                        assertThat(attributes.values()).doesNotContain(eventKey, payment.getId(), payload);
-                        assertThat(attributes.values().toString())
-                                .doesNotContain("4100131", "8200927", "1234.56");
+            await().atMost(Duration.ofSeconds(25)).untilAsserted(() ->
+                    assertThat(EXPORTS).anySatisfy(export -> {
+                        assertThat(export.method()).isEqualTo("POST");
+                        assertThat(export.path()).isEqualTo(TRACE_PATH);
+                        assertThat(export.contentType()).isEqualTo(PROTOBUF_MEDIA_TYPE);
+                        var spans = export.payload().getResourceSpansList().stream()
+                                .flatMap(resource -> resource.getScopeSpansList().stream())
+                                .flatMap(scope -> scope.getSpansList().stream()).toList();
+                        assertThat(spans).anySatisfy(span -> {
+                            assertThat(span.getKind()).isEqualTo(Span.SpanKind.SPAN_KIND_PRODUCER);
+                            var hex = HexFormat.of();
+                            String traceId = hex.formatHex(span.getTraceId().toByteArray());
+                            String spanId = hex.formatHex(span.getSpanId().toByteArray());
+                            assertThat(traceparent).isEqualTo("00-" + traceId + "-" + spanId + "-01");
+                            assertThat(span.getAttributesList()).noneMatch(attribute ->
+                                    eventKey.equals(attribute.getValue().getStringValue())
+                                            || attribute.getValue().getIntValue() == payment.getId());
+                            assertThat(span.getAttributesList().toString())
+                                    .doesNotContain(payload, "4100131", "8200927", "1234.56");
+                        });
                     }));
             await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
                     assertThat(payments.findById(payment.getId()).getStatus()).isEqualTo("PUBLISHED"));
         }
     }
 
-    @TestConfiguration(proxyBeanMethods = false)
-    static class SpanExporterConfiguration {
-        @Bean
-        InMemorySpanExporter inMemorySpanExporter() {
-            return InMemorySpanExporter.create();
+    private static void receiveTrace(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            TraceExport export = new TraceExport(
+                    exchange.getRequestMethod(),
+                    exchange.getRequestURI().getPath(),
+                    exchange.getRequestHeaders().getFirst("Content-Type"),
+                    ExportTraceServiceRequest.parseFrom(exchange.getRequestBody()));
+            exchange.getResponseHeaders().set("Content-Type", PROTOBUF_MEDIA_TYPE);
+            // An empty protobuf body represents a successful ExportTraceServiceResponse.
+            exchange.sendResponseHeaders(200, -1);
+            EXPORTS.add(export);
         }
     }
+
+    private record TraceExport(String method, String path, String contentType, ExportTraceServiceRequest payload) {}
 }
