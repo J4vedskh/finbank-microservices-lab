@@ -58,7 +58,8 @@ gantt
 | 31 | Completed: add opt-in OpenTelemetry tracing for payment outbox Kafka sends and verify the W3C header with embedded Kafka |
 | 32 | Completed: continue incoming W3C Kafka traces in the transaction service and verify the ledger write with embedded Kafka |
 | 33 | Completed: verify payment outbox producer span export over OTLP HTTP using a loopback receiver |
-| 34 | Link payment requests across the async outbox and verify live OTLP delivery from both services |
+| 34 | Completed: verify transaction consumer span export over OTLP HTTP using a loopback receiver |
+| 35 | Link payment requests across the async outbox and verify live OTLP delivery from both services |
 
 ## Commit Standard
 
