@@ -150,9 +150,10 @@ checks that the span attributes omit payment details, and verifies the Kafka key
 payload, and publication status.
 
 The transaction service test sends a synthetic `traceparent` through embedded
-Kafka. It verifies the consumer span's trace ID and remote parent with an
-in-memory exporter, checks that its attributes omit payment and account details,
-and confirms that the transaction was recorded in H2.
+Kafka. Its loopback receiver decodes the OTLP request and checks the service
+name, consumer trace ID, parent span ID, and absence of payment and account
+details. The test also verifies the SDK marks the parent as remote and confirms
+that the transaction was recorded in H2.
 
 ## Trace roadmap
 
