@@ -59,7 +59,8 @@ gantt
 | 32 | Completed: continue incoming W3C Kafka traces in the transaction service and verify the ledger write with embedded Kafka |
 | 33 | Completed: verify payment outbox producer span export over OTLP HTTP using a loopback receiver |
 | 34 | Completed: verify transaction consumer span export over OTLP HTTP using a loopback receiver |
-| 35 | Link payment requests across the async outbox and verify live OTLP delivery from both services |
+| 35 | Completed: continue the HTTP request trace across the committed payment outbox and Kafka send, verified with H2 and embedded Kafka |
+| 36 | Verify live request-to-ledger trace delivery from both services and qualify the outbox trace column on MySQL |
 
 ## Commit Standard
 

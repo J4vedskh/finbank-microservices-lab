@@ -3,8 +3,10 @@ package com.banking.payment.service;
 import com.banking.payment.api.CreatePaymentRequest;
 import com.banking.payment.entity.Payment;
 import com.banking.payment.entity.PaymentOutboxEvent;
+import com.banking.payment.observability.PaymentOutboxTraceContext;
 import com.banking.payment.repository.PaymentOutboxRepository;
 import com.banking.payment.repository.PaymentRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,6 +18,9 @@ public class PaymentCreationTransaction {
 
     private final PaymentRepository paymentRepository;
     private final PaymentOutboxRepository paymentOutboxRepository;
+
+    @Value("${management.tracing.enabled:false}")
+    private boolean tracingEnabled;
 
     public PaymentCreationTransaction(
             PaymentRepository paymentRepository,
@@ -44,7 +49,8 @@ public class PaymentCreationTransaction {
                 PAYMENT_TOPIC,
                 saved.getId().toString(),
                 toPaymentEvent(saved),
-                createdAt
+                createdAt,
+                tracingEnabled ? PaymentOutboxTraceContext.captureTraceParent() : null
         );
         paymentOutboxRepository.saveAndFlush(outboxEvent);
         return saved;

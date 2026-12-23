@@ -58,6 +58,9 @@ public class PaymentOutboxEvent {
     @Column(nullable = false, length = 512)
     private String payload;
 
+    @Column(name = "trace_parent", length = 55, updatable = false)
+    private String traceParent;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
     private PaymentOutboxStatus status;
@@ -96,10 +99,22 @@ public class PaymentOutboxEvent {
             String payload,
             Instant createdAt
     ) {
+        this(payment, topic, eventKey, payload, createdAt, null);
+    }
+
+    public PaymentOutboxEvent(
+            Payment payment,
+            String topic,
+            String eventKey,
+            String payload,
+            Instant createdAt,
+            String traceParent
+    ) {
         this.payment = payment;
         this.topic = topic;
         this.eventKey = eventKey;
         this.payload = payload;
+        this.traceParent = traceParent;
         this.status = PaymentOutboxStatus.PENDING;
         this.attemptCount = 0;
         this.createdAt = createdAt;
@@ -165,6 +180,10 @@ public class PaymentOutboxEvent {
 
     public String getPayload() {
         return payload;
+    }
+
+    public String getTraceParent() {
+        return traceParent;
     }
 
     public PaymentOutboxStatus getStatus() {
