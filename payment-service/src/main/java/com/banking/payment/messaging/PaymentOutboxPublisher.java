@@ -4,8 +4,10 @@ import com.banking.payment.entity.PaymentOutboxDeadLetterHandoff;
 import com.banking.payment.entity.PaymentOutboxEvent;
 import com.banking.payment.entity.PaymentOutboxStatus;
 import com.banking.payment.observability.PaymentBusinessMetrics;
+import com.banking.payment.observability.PaymentOutboxTraceContext;
 import com.banking.payment.repository.PaymentOutboxDeadLetterHandoffRepository;
 import com.banking.payment.repository.PaymentOutboxRepository;
+import io.micrometer.tracing.CurrentTraceContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -31,6 +33,12 @@ public class PaymentOutboxPublisher {
     private final long maxRetryDelayMs;
     private final int maxAttempts;
     private final Clock clock;
+
+    @Value("${management.tracing.enabled:false}")
+    private boolean tracingEnabled;
+
+    @Autowired(required = false)
+    private CurrentTraceContext currentTraceContext;
 
     @Autowired
     public PaymentOutboxPublisher(
@@ -110,7 +118,9 @@ public class PaymentOutboxPublisher {
     }
 
     private Throwable sendAndAwaitAcknowledgement(PaymentOutboxEvent event) {
-        try {
+        try (var ignored = tracingEnabled && currentTraceContext != null
+                ? PaymentOutboxTraceContext.restoreTraceParent(event.getTraceParent(), currentTraceContext)
+                : CurrentTraceContext.Scope.NOOP) {
             kafkaTemplate.send(
                     event.getTopic(),
                     event.getEventKey(),

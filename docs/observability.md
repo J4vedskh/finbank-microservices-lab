@@ -143,11 +143,20 @@ It defaults to `http://127.0.0.1:4318/v1/traces`. Set
 `FINBANK_TRACE_SAMPLING_PROBABILITY` between 0 and 1 to control sampling.
 It defaults to 0.1.
 
+With tracing enabled, a payment and its outbox row commit together with the
+active request span's W3C `traceparent`. The scheduled relay restores that parent
+only around the Kafka send. The outbox keeps a nullable `trace_parent` column,
+so older rows can still publish without an inherited request trace. The row
+stores only `traceparent` from the trace context. Baggage and vendor
+`tracestate` stay out of the outbox and the relayed record.
+
 The Maven integration test runs the scheduled relay against H2 and embedded
 Kafka. A loopback receiver decodes the payment service's OTLP HTTP request to
-`/v1/traces`. The test matches the exported producer span to the Kafka header,
-checks that the span attributes omit payment details, and verifies the Kafka key,
-payload, and publication status.
+`/v1/traces`. The test submits a payment over HTTP, follows the saved span to
+the HTTP server span, and matches the producer span and Kafka header to
+that trace. It verifies the unchanged Kafka key and payload, the publication
+status, and the behavior of a row without an inherited trace. The producer
+span attributes omit payment details.
 
 The transaction service test sends a synthetic `traceparent` through embedded
 Kafka. Its loopback receiver decodes the OTLP request and checks the service
@@ -157,9 +166,9 @@ that the transaction was recorded in H2.
 
 ## Trace roadmap
 
-Linking the incoming request across the asynchronous outbox and verifying
-delivery from both services to a live OTLP collector remain open. The diagram
-shows the planned flow.
+Verifying the complete request-to-ledger trace in a live OTLP collector remains
+open. The outbox context column has local H2 coverage and still needs MySQL
+deployment verification.
 
 ```mermaid
 sequenceDiagram
@@ -170,11 +179,10 @@ sequenceDiagram
     participant Store as Ledger DB
 
     Client->>Payments: POST /payments with trace id
-    Payments->>Payments: Validate request and create span
+    Payments->>Payments: Commit payment and request trace context in the outbox
     Payments->>Kafka: Publish payment event with trace context
     Kafka-->>Ledger: Consume payment event
-    Ledger->>Store: Persist transaction with correlated trace id
-    Ledger-->>Payments: Future status callback or query path
+    Ledger->>Store: Persist transaction
 ```
 
 The runtime metrics and importable dashboard are available locally. A live

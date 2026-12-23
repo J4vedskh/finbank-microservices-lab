@@ -58,7 +58,10 @@ class PaymentOutboxKafkaIntegrationTest {
         Payment payment = payments.create(
                 "embedded-kafka-outbox", new CreatePaymentRequest(1L, 2L, new BigDecimal("750.00")));
         assertThat(outbox.findAll()).singleElement()
-                .satisfies(event -> assertThat(event.getStatus()).isEqualTo(PaymentOutboxStatus.PENDING));
+                .satisfies(event -> {
+                    assertThat(event.getStatus()).isEqualTo(PaymentOutboxStatus.PENDING);
+                    assertThat(event.getTraceParent()).isNull();
+                });
 
         assertThat(publisher.publishNext()).isTrue();
         try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(
@@ -69,6 +72,7 @@ class PaymentOutboxKafkaIntegrationTest {
                     KafkaTestUtils.getSingleRecord(consumer, "payments", Duration.ofSeconds(15));
             assertThat(record.key()).isEqualTo(payment.getId().toString());
             assertThat(record.value()).isEqualTo(payment.getId() + "|1|2|750.00");
+            assertThat(record.headers().lastHeader("traceparent")).isNull();
         }
 
         assertThat(payments.findById(payment.getId()).getStatus()).isEqualTo("PUBLISHED");
