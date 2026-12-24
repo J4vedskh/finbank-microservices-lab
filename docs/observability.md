@@ -166,9 +166,13 @@ that the transaction was recorded in H2.
 
 ## Trace roadmap
 
+The H2 upgrade test seeds the outbox table as it existed before tracing.
+Hibernate adds the nullable column. The test verifies that a queued retry
+can reach `PUBLISHED` after a simulated Kafka acknowledgement and that the
+upgraded table accepts a new row with a trace parent.
+
 Verifying the complete request-to-ledger trace in a live OTLP collector remains
-open. The outbox context column has local H2 coverage and still needs MySQL
-deployment verification.
+open. The outbox column still needs upgrade verification on MySQL.
 
 ```mermaid
 sequenceDiagram
