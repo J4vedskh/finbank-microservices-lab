@@ -233,6 +233,28 @@ and indexes against the target MySQL version. Use a reviewed schema migration
 and explicitly backfill any already-exhausted production rows before treating
 the handoff or retention jobs as production-ready.
 
+## Add the Outbox Trace Column
+
+For an existing FinBank payment database on MySQL 8.0, check the target schema
+and the column before deploying the payment service version that maps it.
+
+```sql
+SELECT DATABASE();
+SHOW COLUMNS FROM payment_outbox_event WHERE Field = 'trace_parent';
+```
+
+Apply the [trace-column migration](assets/sql/payment-outbox-trace-parent.sql)
+once through the database change process if the payment schema is correct and
+the column is absent. If `trace_parent` already exists as nullable
+`VARCHAR(55)`, the migration is already applied. Resolve any different
+definition before continuing.
+
+Run the column check again and confirm the nullable `VARCHAR(55)` definition.
+Existing outbox rows start with a null trace parent. The Maven test executes
+the migration against the old H2 schema and checks that the column is added
+and a queued retry is preserved. Repeat the upgrade on an authorized MySQL
+development database to verify MySQL behavior.
+
 ## Local Metrics Verification
 
 With the three services running locally, verify the Prometheus-format Actuator
