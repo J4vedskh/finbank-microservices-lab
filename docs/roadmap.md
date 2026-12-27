@@ -62,7 +62,8 @@ gantt
 | 35 | Completed: continue the HTTP request trace across the committed payment outbox and Kafka send, verified with H2 and embedded Kafka |
 | 36 | Completed: verify the H2 upgrade with a pending outbox row and a new row carrying trace context |
 | 37 | Completed: add the explicit outbox trace-column migration and test its SQL against the old H2 schema |
-| 38 | Verify live request-to-ledger trace delivery from both services and qualify the outbox trace column on MySQL |
+| 38 | Completed: verify the shared request-to-ledger trace locally and document the live acceptance check |
+| 39 | Verify live request-to-ledger trace delivery from both services and qualify the outbox trace column on MySQL |
 
 ## Commit Standard
 
