@@ -255,6 +255,53 @@ the migration against the old H2 schema and checks that the column is added
 and a queued retry is preserved. Repeat the upgrade on an authorized MySQL
 development database to verify MySQL behavior.
 
+## Verify a Payment Trace
+
+Use a development environment where the payment and transaction services share
+the same Kafka broker. Start both services with the `tracing` Spring profile.
+Set `FINBANK_OTLP_TRACES_ENDPOINT` on both services to the same authorized OTLP
+HTTP endpoint ending in `/v1/traces`. Have the trace backend's search page open.
+
+Run this PowerShell example with synthetic accounts. Replace the loopback
+addresses if the development services listen elsewhere.
+
+```powershell
+$paymentBase = 'http://127.0.0.1:8082'
+$transactionBase = 'http://127.0.0.1:8083'
+$traceId = [guid]::NewGuid().ToString('N')
+$clientSpanId = [guid]::NewGuid().ToString('N').Substring(0, 16)
+$headers = @{
+    'Idempotency-Key' = "trace-smoke-$traceId"
+    traceparent = "00-$traceId-$clientSpanId-01"
+}
+$request = @{ fromAccount = 4100131; toAccount = 8200927; amount = 1234.56 } | ConvertTo-Json
+$payment = Invoke-RestMethod -Method Post -Uri "$paymentBase/payments" `
+    -ContentType 'application/json' -Headers $headers -Body $request
+$payment.id
+$traceId
+```
+
+Allow the outbox and ledger to process the event. Repeat the following reads
+until the payment is `PUBLISHED` and the matching transaction is `COMPLETED`.
+
+```powershell
+Invoke-RestMethod -Uri "$paymentBase/payments/$($payment.id)"
+$transactions = Invoke-RestMethod -Uri "$transactionBase/transactions/account/4100131"
+$transactions | Where-Object { $_.paymentId -eq $payment.id }
+```
+
+Find `$traceId` in the trace backend and confirm these relationships.
+
+1. The `payment-service` HTTP server span begins the request branch. Its parent ID matches `$clientSpanId` if the backend displays it. The synthetic client span exists only in the request header.
+2. The Kafka producer span descends from the HTTP server span. Request filters may create spans between them.
+3. The `transaction-service` Kafka consumer span names the producer span as its parent.
+4. The Kafka spans omit the payment ID, account IDs, and amount from their attributes.
+
+Record the trace ID, payment and transaction statuses, and the producer and
+consumer span IDs. A successful payment response alone leaves trace delivery
+unverified. The local smoke check uses H2, embedded Kafka, and a loopback OTLP
+receiver. Run the checks against the live backend to qualify collector delivery.
+
 ## Local Metrics Verification
 
 With the three services running locally, verify the Prometheus-format Actuator

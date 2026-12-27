@@ -171,8 +171,12 @@ Hibernate adds the nullable column. The test verifies that a queued retry
 can reach `PUBLISHED` after a simulated Kafka acknowledgement and that the
 upgraded table accepts a new row with a trace parent.
 
-Verifying the complete request-to-ledger trace in a live OTLP collector remains
-open. The outbox column still needs upgrade verification on MySQL.
+The local smoke check runs both services with H2 and embedded Kafka. A loopback
+receiver verifies that the producer descends from the payment request and the
+transaction consumer has the producer as its parent in the same trace. Live
+collector delivery and the MySQL upgrade remain open. Follow the
+[payment trace check](runbook.md#verify-a-payment-trace) to verify an authorized
+development environment.
 
 ```mermaid
 sequenceDiagram
